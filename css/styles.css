@@ -276,6 +276,15 @@ main:focus { outline: none; }
   text-underline-offset: 0.2em;
 }
 
+/* A place name with no coordinates: same look as the links, but plain text. */
+.event-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
 .memories-bar {
   display: flex;
   align-items: center;

@@ -9,6 +9,7 @@ const textarea = document.getElementById('memory-text');
 const counter = document.getElementById('memory-counter');
 const subtitle = document.getElementById('memory-dialog-event');
 const cancelButton = document.getElementById('memory-cancel');
+const submitButton = form.querySelector('button[type=submit]');
 
 let current = null; // { event, onSaved } while the dialog is open
 
@@ -24,11 +25,15 @@ export function initMemoryDialog() {
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (submitButton.disabled) return; // a double click or double Enter must not add it twice
+    submitButton.disabled = true;
     try {
       await addMemory({ eventId: current.event.id, text: textarea.value });
     } catch (error) {
       showToast(error.message);
       return;
+    } finally {
+      submitButton.disabled = false;
     }
     dialog.close();
     showToast('Memory added.');

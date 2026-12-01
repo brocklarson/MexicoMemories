@@ -37,7 +37,7 @@ export function openEventDialog({ event = null, onSaved }) {
     nameInput.value = event.name;
     family.value = event.family ?? '';
     album.value = event.albumUrl ?? '';
-    coords.value = event.location ? `${event.location.lat}, ${event.location.lng}` : '';
+    coords.value = event.location?.lat == null ? '' : `${event.location.lat}, ${event.location.lng}`;
     place.value = event.location?.label ?? '';
   }
 
@@ -49,14 +49,10 @@ export function openEventDialog({ event = null, onSaved }) {
 function readFields() {
   const coordsText = coords.value.trim();
   const label = place.value.trim();
-  let location = null;
-  if (coordsText) {
-    const point = parseCoordinates(coordsText);
-    if (!point) throw new Error('Enter coordinates like 39.7392, -104.9903.');
-    location = { label: label || null, ...point };
-  } else if (label) {
-    throw new Error('Add coordinates so the place can link to Google Maps, or clear the place name.');
-  }
+  const point = coordsText ? parseCoordinates(coordsText) : { lat: null, lng: null };
+  if (!point) throw new Error('Enter coordinates like 39.7392, -104.9903.');
+  // Coordinates make the place a Google Maps link. A place name alone is just shown as text.
+  const location = label || coordsText ? { label: label || null, ...point } : null;
 
   return {
     name: nameInput.value.trim(),

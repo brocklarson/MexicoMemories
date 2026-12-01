@@ -33,7 +33,9 @@ function renderHeader(event, onEditEvent) {
     ),
     event.family && el('p', { class: 'event-family', text: event.family }),
     el('ul', { class: 'event-links' },
-      mapHref && el('li', {}, externalLink(mapHref, 'pin', locationLabel(event.location))),
+      event.location && el('li', {}, mapHref
+        ? externalLink(mapHref, 'pin', locationLabel(event.location))
+        : el('span', { class: 'event-place' }, icon('pin'), locationLabel(event.location))),
       albumUrl && el('li', {}, externalLink(albumUrl, 'photos', 'Photo album')),
     ),
   );
