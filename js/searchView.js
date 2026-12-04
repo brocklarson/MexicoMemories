@@ -61,7 +61,7 @@ function renderResults(results, events, terms, scope) {
     byEvent.get(memory.eventId).push(memory);
   }
 
-  // `events` is already newest first, so groups follow the sidebar order.
+  // `events` is already in sidebar order, so groups follow it.
   return el('div', { class: 'result-groups' },
     events.filter((event) => byEvent.has(event.id)).map((event) =>
       el('section', { class: 'result-group' },

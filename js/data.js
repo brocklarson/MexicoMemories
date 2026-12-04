@@ -2,7 +2,7 @@
 // site asks for events and memories through these functions.
 //
 // Shapes returned to the rest of the site:
-//   Event  { id, name, family|null, memoryCount, albumUrl|null, location: { label|null, lat|null, lng|null } | null }
+//   Event  { id, name, family|null, about|null, memoryCount, albumUrl|null, location: { label|null, lat|null, lng|null } | null }
 //          label is null for a dropped pin with no place name; the UI shows coordinates instead.
 //   Memory { id, eventId, authorName|null, createdAt, text }
 //          authorName is null when the author's account was deleted.
@@ -15,8 +15,8 @@ import { slugify } from './util.js';
 
 export const MAX_MEMORY_LENGTH = 1000; // keep in sync with supabase/01-schema.sql
 
-const EVENT_COLUMNS = 'id, name, family, album_url, location_label, lat, lng, memories(count)';
-const MEMORY_COLUMNS = 'id, event_id, body, created_at, author:profiles(display_name)';
+const EVENT_COLUMNS = 'id, name, family, about, album_url, location_label, lat, lng, memories(count)';
+const MEMORY_COLUMNS = 'id, event_id, body, created_at, author:profiles(display_name), editors:memory_editors(editor:profiles(display_name))';
 
 function unwrap({ data, error }) {
   if (error) throw error;
@@ -28,6 +28,7 @@ function toEvent(row) {
     id: row.id,
     name: row.name,
     family: row.family,
+    about: row.about,
     memoryCount: row.memories?.[0]?.count ?? 0,
     albumUrl: row.album_url,
     // A place name alone is fine (no map link); so are coordinates alone.
@@ -42,6 +43,8 @@ function toMemory(row) {
     id: row.id,
     eventId: row.event_id,
     authorName: row.author?.display_name ?? null,
+    // Whose suggested edits were approved, in order. null = that person deleted their account.
+    editorNames: (row.editors ?? []).map((entry) => entry.editor?.display_name ?? null),
     createdAt: row.created_at,
     text: row.body,
   };
@@ -90,11 +93,12 @@ export async function getEvent(id) {
 
 // ---- Events (only the admin can change these; the database enforces it) ----
 
-// `fields` is { name, family|null, albumUrl|null, location: { label|null, lat|null, lng|null } | null }
+// `fields` is { name, family|null, about|null, albumUrl|null, location: { label|null, lat|null, lng|null } | null }
 function eventRow(fields) {
   return {
     name: fields.name,
     family: fields.family,
+    about: fields.about,
     album_url: fields.albumUrl,
     location_label: fields.location?.label ?? null,
     lat: fields.location?.lat ?? null,
@@ -144,7 +148,8 @@ export async function getMemories(eventId) {
       .from('memories')
       .select(MEMORY_COLUMNS)
       .eq('event_id', eventId)
-      .order('created_at', { ascending: false }),
+      .order('created_at', { ascending: false })
+      .order('id', { referencedTable: 'memory_editors', ascending: true }),
   );
   return rows.map(toMemory);
 }
@@ -162,6 +167,7 @@ export async function searchMemories({ query, eventId = null }) {
     id: row.id,
     eventId: row.event_id,
     authorName: row.author_name,
+    editorNames: row.editor_names ?? [],
     createdAt: row.created_at,
     text: row.body,
   }));
@@ -187,6 +193,7 @@ export async function addMemory({ eventId, text }) {
 // Any member can file one. Only the admin can see everyone's and approve or deny them.
 
 export const MAX_REASON_LENGTH = 300; // keep in sync with supabase/04-requests.sql
+export const MAX_ABOUT_LENGTH = 200; // keep in sync with supabase/06-event-about-and-suggestions.sql
 
 /**
  * File a request for a memory. kind is 'edit' (text = the suggested wording) or
@@ -215,15 +222,32 @@ export async function createRequest({ memoryId, kind, text }) {
   throw new Error('Couldn’t send your request. Try again.');
 }
 
+/**
+ * Suggest changes to an event (for anyone who isn't the admin). `changes` holds only the
+ * fields to change, named like the database columns: name, family, about, album_url, lat, lng.
+ */
+export async function createEventEditRequest({ eventId, changes }) {
+  const { error } = await supabase.from('requests').insert({
+    event_id: eventId,
+    kind: 'event_edit',
+    changes,
+  });
+  if (!error) return;
+  if (error.code === '23505') throw new Error('You already have a suggestion waiting for this event. The admin needs to review it first.');
+  if (error.code === 'P0001') throw new Error(error.message); // e.g. too many open requests
+  throw new Error('Couldn’t send your suggestion. Try again.');
+}
+
 /** Open requests, oldest first (admin only; anyone else gets just their own). */
 export async function getPendingRequests() {
   const rows = unwrap(
     await supabase
       .from('requests')
       .select(`
-        id, kind, new_text, reason, created_at,
+        id, kind, new_text, reason, changes, created_at,
         requester:profiles(display_name),
-        memory:memories(id, body, author:profiles(display_name), event:events(name))
+        memory:memories(id, body, author:profiles(display_name), event:events(name)),
+        event:events(name, family, about, album_url, lat, lng)
       `)
       .eq('status', 'pending')
       .order('created_at', { ascending: true }),
@@ -233,11 +257,13 @@ export async function getPendingRequests() {
     kind: row.kind,
     newText: row.new_text,
     reason: row.reason,
+    changes: row.changes,
+    event: row.event,
     createdAt: row.created_at,
     requesterName: row.requester?.display_name ?? null,
     memoryText: row.memory?.body ?? '',
     memoryAuthor: row.memory?.author?.display_name ?? null,
-    eventName: row.memory?.event?.name ?? '',
+    eventName: row.memory?.event?.name ?? row.event?.name ?? '',
   }));
 }
 

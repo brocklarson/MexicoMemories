@@ -8,10 +8,10 @@ import { openRequestDialog } from './requestDialog.js';
 
 const DELETED_AUTHOR = '[deleted]';
 
-/** onEditEvent is only passed for the admin; without it there is no Edit button. */
-export function renderEventView(event, memories, { onAddMemory, onEditEvent }) {
+/** onEditEvent opens the event dialog; editLabel names the button for screen readers and tooltips. */
+export function renderEventView(event, memories, { onAddMemory, onEditEvent, editLabel }) {
   return el('article', { class: 'event' },
-    renderHeader(event, onEditEvent),
+    renderHeader(event, onEditEvent, editLabel),
     renderMemories(memories, onAddMemory),
   );
 }
@@ -23,15 +23,18 @@ export function renderMessage(title, body) {
   );
 }
 
-function renderHeader(event, onEditEvent) {
+function renderHeader(event, onEditEvent, editLabel) {
   const albumUrl = safeUrl(event.albumUrl);
   const mapHref = mapsUrl(event.location);
   return el('header', { class: 'event-head' },
     el('div', { class: 'event-head-top' },
       el('h1', { class: 'event-title', text: event.name }),
-      onEditEvent && el('button', { type: 'button', class: 'btn ghost', onclick: onEditEvent }, icon('edit'), 'Edit event'),
+      onEditEvent && el('button', {
+        type: 'button', class: 'icon-btn', 'aria-label': editLabel, title: editLabel, onclick: onEditEvent,
+      }, icon('edit')),
     ),
     event.family && el('p', { class: 'event-family', text: event.family }),
+    event.about && el('p', { class: 'event-about', text: event.about }),
     el('ul', { class: 'event-links' },
       event.location && el('li', {}, mapHref
         ? externalLink(mapHref, 'pin', locationLabel(event.location))
@@ -67,13 +70,21 @@ function renderMemory(memory, terms) {
     el('article', { class: 'memory' },
       el('p', { class: 'memory-text' }, highlight(memory.text, terms)),
       el('footer', { class: 'memory-foot' },
-        memory.authorName
-          ? el('span', { class: 'memory-author' }, highlight(memory.authorName, terms))
-          : el('span', { class: 'memory-author is-deleted', text: DELETED_AUTHOR }),
+        renderAuthor(memory, terms),
         renderMenu(memory),
       ),
     ),
   );
+}
+
+// "Priya (edited by Sam and Lee)". The text wraps onto more lines if there are many names.
+function renderAuthor(memory, terms) {
+  const editedBy = memory.editorNames.length
+    ? ` (edited by ${memory.editorNames.map((name) => name ?? DELETED_AUTHOR).join(', ')})`
+    : '';
+  return memory.authorName
+    ? el('span', { class: 'memory-author' }, highlight(memory.authorName, terms), editedBy)
+    : el('span', { class: 'memory-author' }, el('span', { class: 'is-deleted', text: DELETED_AUTHOR }), editedBy);
 }
 
 // "More options": suggest an edit or request deletion (the admin reviews both).

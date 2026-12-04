@@ -37,18 +37,38 @@ export function renderRequests(requests, { onCountChange }) {
   return page;
 }
 
+const EVENT_FIELDS = [
+  ['name', 'Name'],
+  ['family', 'Family'],
+  ['about', 'About'],
+  ['album_url', 'Photo album link'],
+];
+const NOTHING = '(nothing)';
+
+// The fields an event suggestion would change, as [label, current value, suggested value].
+function eventChangeRows({ changes, event }) {
+  const rows = EVENT_FIELDS
+    .filter(([key]) => key in changes)
+    .map(([key, label]) => [label, event?.[key] || NOTHING, changes[key] || NOTHING]);
+  if ('lat' in changes) {
+    const point = (lat, lng) => (lat == null ? NOTHING : `${lat}, ${lng}`);
+    rows.push(['Map location', point(event?.lat, event?.lng), point(changes.lat, changes.lng)]);
+  }
+  return rows;
+}
+
 function renderRequest(request, decide) {
-  const editing = request.kind === 'edit';
+  const kinds = {
+    edit: { title: 'Edit suggestion', approve: 'Approve edit', approveClass: 'btn primary' },
+    delete: { title: 'Deletion request', approve: 'Delete memory', approveClass: 'btn danger' },
+    event_edit: { title: 'Event suggestion', approve: 'Approve changes', approveClass: 'btn primary' },
+  };
+  const kind = kinds[request.kind];
   const error = el('p', { class: 'form-error', role: 'alert' });
 
   const buttons = [
     el('button', { type: 'button', class: 'btn ghost', text: 'Deny', onclick: () => run(false) }),
-    el('button', {
-      type: 'button',
-      class: editing ? 'btn primary' : 'btn danger',
-      text: editing ? 'Approve edit' : 'Delete memory',
-      onclick: () => run(true),
-    }),
+    el('button', { type: 'button', class: kind.approveClass, text: kind.approve, onclick: () => run(true) }),
   ];
 
   async function run(approve) {
@@ -67,16 +87,34 @@ function renderRequest(request, decide) {
 
   return el('article', { class: 'request' },
     el('header', { class: 'request-head' },
-      el('h2', { text: editing ? 'Edit suggestion' : 'Deletion request' }),
+      el('h2', { text: kind.title }),
       el('p', { class: 'request-meta', text: meta }),
     ),
-    block(editing ? 'Current text' : 'Memory', request.memoryText,
-      request.memoryAuthor ?? DELETED_PERSON),
-    editing && block('Suggested text', request.newText, null, true),
-    !editing && request.reason && block('Reason', request.reason),
+    ...renderDetails(request),
     error,
     el('div', { class: 'request-actions' }, ...buttons),
   );
+}
+
+function renderDetails(request) {
+  if (request.kind === 'event_edit') {
+    return eventChangeRows(request).map(([label, current, suggested]) =>
+      el('div', { class: 'request-block is-new' },
+        el('h3', { text: label }),
+        el('p', { class: 'request-was', text: `Now: ${current}` }),
+        el('p', { class: 'memory-text', text: suggested }),
+      ));
+  }
+  if (request.kind === 'edit') {
+    return [
+      block('Current text', request.memoryText, request.memoryAuthor ?? DELETED_PERSON),
+      block('Suggested text', request.newText, null, true),
+    ];
+  }
+  return [
+    block('Memory', request.memoryText, request.memoryAuthor ?? DELETED_PERSON),
+    request.reason && block('Reason', request.reason),
+  ];
 }
 
 function block(heading, text, byline = null, highlighted = false) {

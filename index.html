@@ -104,6 +104,7 @@
   <dialog id="event-dialog" aria-labelledby="event-dialog-title">
     <form id="event-form" class="dialog-form event-form">
       <h2 id="event-dialog-title">Add event</h2>
+      <p class="dialog-sub" id="event-dialog-sub" hidden>The admin reviews every suggestion. Nothing changes until it is approved.</p>
 
       <div class="field">
         <label class="required" for="event-name">Name</label>
@@ -113,6 +114,12 @@
       <div class="field">
         <label for="event-family">Family</label>
         <input id="event-family" name="family" type="text" maxlength="200" autocomplete="off">
+      </div>
+
+      <div class="field">
+        <label for="event-about">About</label>
+        <textarea id="event-about" name="about" rows="3" maxlength="200"></textarea>
+        <p class="counter" id="event-about-counter"></p>
       </div>
 
       <div class="field">

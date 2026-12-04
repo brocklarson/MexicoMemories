@@ -156,7 +156,7 @@ function parseEventId(hash) {
 function resolveEventId() {
   let id = parseEventId(location.hash);
   if (!id) {
-    // No event chosen yet: open the newest one that isn't hidden.
+    // No event chosen yet: open the first one that isn't hidden.
     id = events.find((event) => !isHidden(event.id))?.id ?? null;
     if (id) history.replaceState(null, '', eventHash(id));
   }
@@ -271,7 +271,8 @@ async function showEvent(thisRender) {
         await reloadEvents(); // the sidebar's memory counts
         render();
       }),
-      onEditEvent: profile?.isAdmin ? () => openEventDialog({ event, onSaved: afterEventSaved }) : null,
+      onEditEvent: () => openEventDialog({ event, suggest: !profile.isAdmin, onSaved: afterEventSaved }),
+      editLabel: profile.isAdmin ? 'Edit event' : 'Suggest an edit',
     }),
   );
 }

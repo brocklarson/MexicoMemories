@@ -23,6 +23,7 @@ create table public.events (
   id             text primary key check (id ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
   name           text not null check (char_length(btrim(name)) between 1 and 100),
   family         text check (char_length(family) <= 200),
+  about          text check (char_length(about) <= 200),
   album_url      text check (album_url is null or album_url ~* '^https?://'),
   location_label text check (char_length(location_label) <= 100),
   lat            double precision check (lat between -90 and 90),
