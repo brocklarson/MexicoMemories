@@ -14,9 +14,8 @@ jobs:
     steps:
       - name: Query the events table
         run: |
-          curl --fail --silent --show-error --retry 3 --retry-delay 10 \
+          curl --fail-with-body --silent --show-error --retry 3 --retry-delay 10 \
             "https://kehhethrpsbmelcmuvtc.supabase.co/rest/v1/events?select=id&limit=1" \
-            -H "apikey: sb_publishable_XnXZWw_JwLflzhXJximT5g_4kWEDKjd" \
-            -H "Authorization: Bearer sb_publishable_XnXZWw_JwLflzhXJximT5g_4kWEDKjd"
+            -H "apikey: sb_publishable_XnXZWw_JwLflzhXJximT5g_4kWEDKjd"
           echo
           echo "Supabase responded OK"
