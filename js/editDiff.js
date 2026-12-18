@@ -1,12 +1,18 @@
-// Works out which words of a memory each editor added.
+// Word-by-word comparisons of memory text: who added which words (attributeText), and what
+// one suggested edit changes (diffText).
 //
+// Who added which words:
 // A memory's versions are its wordings in order: the first is the starting text, and each
 // later one is the text after one approved edit. Comparing neighbours word by word shows
 // which words an edit added; every other word keeps the owner it already had.
 
-const words = (text) => text.match(/\S+/g) ?? [];
+// Words, punctuation marks and runs of spaces. Punctuation is its own piece, so adding a
+// period to "sunrise" marks only the period, not the whole word.
+const tokens = (text) => text.match(/\s+|[\p{L}\p{N}'’]+|[^\s\p{L}\p{N}]/gu) ?? [];
+const isSpace = (token) => /^\s/.test(token);
+const words = (text) => tokens(text).filter((token) => !isSpace(token));
 
-/** For each word of `next`, the index of the matching word in `prev` (longest common subsequence). */
+/** For each entry of `next`, the index of the matching entry in `prev` (longest common subsequence). */
 function matchWords(prev, next) {
   const width = next.length + 1;
   const table = new Uint16Array((prev.length + 1) * width);
@@ -49,13 +55,13 @@ function wordOwners(versions) {
 export function attributeText(versions) {
   const text = versions.at(-1).body;
   const owners = wordOwners(versions);
-  const tokens = text.match(/\s+|\S+/g) ?? [];
+  const pieces = tokens(text);
 
   let wordIndex = 0;
-  const wordOwner = tokens.map((token) => (/\s/.test(token[0]) ? undefined : owners[wordIndex++]));
+  const wordOwner = pieces.map((token) => (isSpace(token) ? undefined : owners[wordIndex++]));
 
   const runs = [];
-  tokens.forEach((token, index) => {
+  pieces.forEach((token, index) => {
     let owner = wordOwner[index];
     if (owner === undefined) {
       // A space belongs to an owner only when the words on both sides do.
@@ -67,5 +73,46 @@ export function attributeText(versions) {
     if (last && last.owner === owner) last.text += token;
     else runs.push({ text: token, owner });
   });
+  return runs;
+}
+
+/**
+ * What an edit changes: [{ text, change }] where change is 'same', 'added' or 'removed'.
+ * A replaced stretch comes out as the removed words, then the added words.
+ */
+export function diffText(before, after) {
+  const old = tokens(before);
+  const now = tokens(after);
+  const matches = matchWords(old, now);
+
+  const runs = [];
+  const add = (text, change) => {
+    if (!text) return;
+    // Spaces alone aren't worth marking: drop removed ones, show added ones as plain text.
+    if (!text.trim()) {
+      if (change === 'removed') return;
+      change = 'same';
+    }
+    const last = runs.at(-1);
+    if (last?.change === change) last.text += text;
+    else runs.push({ text, change });
+  };
+
+  let i = 0;
+  let j = 0;
+  const flush = (oldEnd, nowEnd) => {
+    const removed = old.slice(i, oldEnd).join('');
+    const added = now.slice(j, nowEnd).join('');
+    add(removed, 'removed');
+    if (removed.trim() && added.trim()) add(' ', 'same'); // keep a replaced word apart from its replacement
+    add(added, 'added');
+  };
+  for (const [nowIndex, oldIndex] of matches) {
+    flush(oldIndex, nowIndex);
+    add(now[nowIndex], 'same');
+    i = oldIndex + 1;
+    j = nowIndex + 1;
+  }
+  flush(old.length, now.length);
   return runs;
 }

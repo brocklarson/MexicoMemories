@@ -1,7 +1,7 @@
 // Main content area: the event header and its memory cards.
 
 import {
-  el, mapsUrl, locationLabel, highlight, safeUrl,
+  el, mapsUrl, locationLabel, highlight, safeUrl, splitSpaces,
 } from './util.js';
 import { icon } from './icons.js';
 import { openRequestDialog } from './requestDialog.js';
@@ -81,9 +81,11 @@ function renderMemory(memory, terms) {
 // The memory text. When we know who wrote what, each editor's words get that editor's color.
 function renderText(memory, terms) {
   if (!memory.runs) return highlight(memory.text, terms);
-  return memory.runs.map(({ text, tone }) => (tone === null
-    ? highlight(text, terms)
-    : el('span', { class: `edit tone-${tone}` }, highlight(text, terms))));
+  return memory.runs.flatMap(({ text, tone }) => {
+    if (tone === null) return [highlight(text, terms)];
+    const [lead, core, trail] = splitSpaces(text);
+    return [lead, core && el('span', { class: `edit tone-${tone}` }, highlight(core, terms)), trail];
+  });
 }
 
 // "Priya (edited by Sam, Lee)". Names wear the color of their words in the text above, and
