@@ -1,7 +1,8 @@
 // The admin's review page (#/requests): each open request with Approve and Deny.
 
-import { el } from './util.js';
+import { el, splitSpaces } from './util.js';
 import { resolveRequest } from './data.js';
+import { diffText } from './editDiff.js';
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const DELETED_PERSON = '[deleted]';
@@ -105,16 +106,24 @@ function renderDetails(request) {
         el('p', { class: 'memory-text', text: suggested }),
       ));
   }
-  if (request.kind === 'edit') {
-    return [
-      block('Current text', request.memoryText, request.memoryAuthor ?? DELETED_PERSON),
-      block('Suggested text', request.newText, null, true),
-    ];
-  }
+  if (request.kind === 'edit') return [changesBlock(request)];
   return [
     block('Memory', request.memoryText, request.memoryAuthor ?? DELETED_PERSON),
     request.reason && block('Reason', request.reason),
   ];
+}
+
+// The memory with the suggested edit marked on it: added words highlighted, removed words crossed out.
+function changesBlock(request) {
+  const marked = diffText(request.memoryText, request.newText).map(({ text, change }) => {
+    if (change === 'same') return text;
+    const [lead, core, trail] = splitSpaces(text);
+    return [lead, el(change === 'added' ? 'ins' : 'del', { text: core }), trail];
+  });
+  return el('div', { class: 'request-block is-new' },
+    el('h3', { text: `Changes to ${request.memoryAuthor ?? DELETED_PERSON}’s memory` }),
+    el('p', { class: 'memory-text' }, ...marked),
+  );
 }
 
 function block(heading, text, byline = null, highlighted = false) {

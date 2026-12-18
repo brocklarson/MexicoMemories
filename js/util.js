@@ -24,6 +24,11 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+/** Split off the spaces at both ends of `text`, so a tint or strike-through can skip them: [lead, core, trail]. */
+export function splitSpaces(text) {
+  return text.match(/^(\s*)([\s\S]*?)(\s*)$/).slice(1);
+}
+
 /** "1 memory", "10 memories". */
 export function memoryCountLabel(count) {
   return `${count} ${count === 1 ? 'memory' : 'memories'}`;
