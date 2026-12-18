@@ -4,19 +4,25 @@
 // Shapes returned to the rest of the site:
 //   Event  { id, name, family|null, about|null, memoryCount, albumUrl|null, location: { label|null, lat|null, lng|null } | null }
 //          label is null for a dropped pin with no place name; the UI shows coordinates instead.
-//   Memory { id, eventId, authorName|null, createdAt, text }
+//   Memory { id, eventId, authorName|null, editorNames, createdAt, text, runs|null }
 //          authorName is null when the author's account was deleted.
+//          runs splits the text by who wrote it: [{ text, tone|null }]. tone is the position of the
+//          editor in editorNames (modulo TONE_COUNT), null for the author's own words. It is null
+//          for a memory with no edit history, and for search results.
 //
 // The database enforces the real rules (who can read or write, length and count limits).
 // The checks here only give friendlier messages before a request is sent.
 
 import { supabase } from './supabase.js';
 import { slugify } from './util.js';
+import { attributeText } from './editDiff.js';
 
 export const MAX_MEMORY_LENGTH = 1000; // keep in sync with supabase/01-schema.sql
+export const TONE_COUNT = 4; // editor colors before they repeat; keep in sync with --tone-* in styles.css
 
 const EVENT_COLUMNS = 'id, name, family, about, album_url, location_label, lat, lng, memories(count)';
-const MEMORY_COLUMNS = 'id, event_id, body, created_at, author:profiles(display_name), editors:memory_editors(editor:profiles(display_name))';
+const MEMORY_COLUMNS = 'id, event_id, body, created_at, author:profiles(display_name), '
+  + 'editors:memory_editors(editor_id, editor:profiles(display_name)), versions:memory_versions(editor_id, body)';
 
 function unwrap({ data, error }) {
   if (error) throw error;
@@ -39,15 +45,27 @@ function toEvent(row) {
 }
 
 function toMemory(row) {
+  const editors = row.editors ?? [];
   return {
     id: row.id,
     eventId: row.event_id,
     authorName: row.author?.display_name ?? null,
     // Whose suggested edits were approved, in order. null = that person deleted their account.
-    editorNames: (row.editors ?? []).map((entry) => entry.editor?.display_name ?? null),
+    editorNames: editors.map((entry) => entry.editor?.display_name ?? null),
     createdAt: row.created_at,
     text: row.body,
+    runs: toRuns(row, editors.map((entry) => entry.editor_id)),
   };
+}
+
+// Who wrote which words. Only possible when the saved versions end with the current text.
+function toRuns(row, editorIds) {
+  const versions = (row.versions ?? []).map((v) => ({ editorId: v.editor_id, body: v.body }));
+  if (versions.length < 2 || versions.at(-1).body !== row.body) return null;
+  return attributeText(versions).map(({ text, owner }) => {
+    const position = owner === null ? -1 : editorIds.indexOf(owner);
+    return { text, tone: position === -1 ? null : position % TONE_COUNT };
+  });
 }
 
 /** The signed-in person's profile: { displayName, isAdmin }. */
@@ -149,7 +167,8 @@ export async function getMemories(eventId) {
       .select(MEMORY_COLUMNS)
       .eq('event_id', eventId)
       .order('created_at', { ascending: false })
-      .order('id', { referencedTable: 'memory_editors', ascending: true }),
+      .order('id', { referencedTable: 'memory_editors', ascending: true })
+      .order('id', { referencedTable: 'memory_versions', ascending: true }),
   );
   return rows.map(toMemory);
 }
@@ -170,6 +189,7 @@ export async function searchMemories({ query, eventId = null }) {
     editorNames: row.editor_names ?? [],
     createdAt: row.created_at,
     text: row.body,
+    runs: null,
   }));
 }
 

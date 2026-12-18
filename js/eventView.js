@@ -5,6 +5,7 @@ import {
 } from './util.js';
 import { icon } from './icons.js';
 import { openRequestDialog } from './requestDialog.js';
+import { TONE_COUNT } from './data.js';
 
 const DELETED_AUTHOR = '[deleted]';
 
@@ -68,7 +69,7 @@ export function renderMemoryGrid(memories, terms = []) {
 function renderMemory(memory, terms) {
   return el('li', {},
     el('article', { class: 'memory' },
-      el('p', { class: 'memory-text' }, highlight(memory.text, terms)),
+      el('p', { class: 'memory-text' }, renderText(memory, terms)),
       el('footer', { class: 'memory-foot' },
         renderAuthor(memory, terms),
         renderMenu(memory),
@@ -77,14 +78,30 @@ function renderMemory(memory, terms) {
   );
 }
 
-// "Priya (edited by Sam and Lee)". The text wraps onto more lines if there are many names.
+// The memory text. When we know who wrote what, each editor's words get that editor's color.
+function renderText(memory, terms) {
+  if (!memory.runs) return highlight(memory.text, terms);
+  return memory.runs.map(({ text, tone }) => (tone === null
+    ? highlight(text, terms)
+    : el('span', { class: `edit tone-${tone}` }, highlight(text, terms))));
+}
+
+// "Priya (edited by Sam, Lee)". Names wear the color of their words in the text above, and
+// wrap onto more lines if there are many.
 function renderAuthor(memory, terms) {
-  const editedBy = memory.editorNames.length
-    ? ` (edited by ${memory.editorNames.map((name) => name ?? DELETED_AUTHOR).join(', ')})`
-    : '';
-  return memory.authorName
-    ? el('span', { class: 'memory-author' }, highlight(memory.authorName, terms), editedBy)
-    : el('span', { class: 'memory-author' }, el('span', { class: 'is-deleted', text: DELETED_AUTHOR }), editedBy);
+  const author = memory.authorName
+    ? highlight(memory.authorName, terms)
+    : el('span', { class: 'is-deleted', text: DELETED_AUTHOR });
+
+  // A deleted account's words can't be matched to a color, so its name stays plain.
+  const editors = memory.editorNames.map((name, index) => el('span', {
+    class: memory.runs && name !== null ? `edit tone-${index % TONE_COUNT}` : null,
+    text: name ?? DELETED_AUTHOR,
+  }));
+  if (!editors.length) return el('span', { class: 'memory-author' }, author);
+
+  const list = editors.flatMap((editor, index) => (index ? [', ', editor] : [editor]));
+  return el('span', { class: 'memory-author' }, author, ' (edited by ', ...list, ')');
 }
 
 // "More options": suggest an edit or request deletion (the admin reviews both).

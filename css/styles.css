@@ -356,6 +356,26 @@ main:focus { outline: none; }
   overflow-wrap: anywhere;
 }
 .memory-author .is-deleted, .memory-author.is-deleted { font-style: italic; }
+
+/* Words an editor added, tinted per editor; their name in the footer wears the same tint.
+   Four tints, then they repeat (TONE_COUNT in js/data.js). Kept apart from --mark, the search highlight. */
+:root {
+  --tone-0: rgb(124 92 214 / 0.18);
+  --tone-1: rgb(224 150 30 / 0.24);
+  --tone-2: rgb(222 80 130 / 0.18);
+  --tone-3: rgb(60 130 230 / 0.2);
+}
+:root[data-theme="dark"] {
+  --tone-0: rgb(150 120 240 / 0.3);
+  --tone-1: rgb(235 170 60 / 0.28);
+  --tone-2: rgb(240 110 150 / 0.28);
+  --tone-3: rgb(90 160 245 / 0.3);
+}
+.edit { border-radius: 0.25rem; padding: 0 0.15em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.tone-0 { background: var(--tone-0); }
+.tone-1 { background: var(--tone-1); }
+.tone-2 { background: var(--tone-2); }
+.tone-3 { background: var(--tone-3); }
  
 /* "More options" menu (native <details>, no JS needed to open) */
 .menu { position: relative; }
