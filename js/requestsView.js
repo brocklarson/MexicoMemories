@@ -10,8 +10,10 @@ const DELETED_PERSON = '[deleted]';
 /**
  * requests:        open requests from getPendingRequests()
  * onCountChange(n): called with how many are left after each decision
+ * onRefresh():      reload this page. Used when an approval changes a memory that another
+ *                   request is also about, so that request is shown against the new text.
  */
-export function renderRequests(requests, { onCountChange }) {
+export function renderRequests(requests, { onCountChange, onRefresh }) {
   const list = el('ul', { class: 'request-list' });
   const page = el('article', { class: 'requests' },
     el('h1', { class: 'account-title', text: 'Review requests' }),
@@ -26,10 +28,13 @@ export function renderRequests(requests, { onCountChange }) {
   };
 
   for (const request of requests) {
-    const item = el('li', {}, renderRequest(request, async (approve) => {
-      await resolveRequest(request.id, approve);
+    const sharesMemory = request.memoryId !== null
+      && requests.some((other) => other !== request && other.memoryId === request.memoryId);
+    const item = el('li', {}, renderRequest(request, sharesMemory, async (approve, options) => {
+      await resolveRequest(request.id, approve, options);
       item.remove();
       refresh();
+      if (approve && sharesMemory) onRefresh();
     }));
     list.append(item);
   }
@@ -58,7 +63,7 @@ function eventChangeRows({ changes, event }) {
   return rows;
 }
 
-function renderRequest(request, decide) {
+function renderRequest(request, sharesMemory, decide) {
   const kinds = {
     edit: { title: 'Edit suggestion', approve: 'Approve edit', approveClass: 'btn primary' },
     delete: { title: 'Deletion request', approve: 'Delete memory', approveClass: 'btn danger' },
@@ -69,14 +74,22 @@ function renderRequest(request, decide) {
 
   const buttons = [
     el('button', { type: 'button', class: 'btn ghost', text: 'Deny', onclick: () => run(false) }),
+    // For typo fixes: changes the text without an "edited by" name or color.
+    request.kind === 'edit' && el('button', {
+      type: 'button',
+      class: 'btn',
+      text: 'Approve minor fix',
+      title: 'Changes the text without adding an “edited by” name or color',
+      onclick: () => run(true, { credit: false }),
+    }),
     el('button', { type: 'button', class: kind.approveClass, text: kind.approve, onclick: () => run(true) }),
-  ];
+  ].filter(Boolean);
 
-  async function run(approve) {
+  async function run(approve, options) {
     error.textContent = '';
     buttons.forEach((button) => { button.disabled = true; });
     try {
-      await decide(approve);
+      await decide(approve, options);
     } catch (err) {
       error.textContent = err.message;
       buttons.forEach((button) => { button.disabled = false; });
@@ -92,6 +105,10 @@ function renderRequest(request, decide) {
       el('p', { class: 'request-meta', text: meta }),
     ),
     ...renderDetails(request),
+    sharesMemory && el('p', {
+      class: 'request-was',
+      text: 'Another request for this memory is waiting. Once you approve one, this page reloads so the other shows against the new text.',
+    }),
     error,
     el('div', { class: 'request-actions' }, ...buttons),
   );

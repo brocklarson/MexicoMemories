@@ -106,21 +106,33 @@ function renderAuthor(memory, terms) {
   return el('span', { class: 'memory-author' }, author, ' (edited by ', ...list, ')');
 }
 
-// "More options": suggest an edit or request deletion (the admin reviews both).
+let viewerId = null; // who is signed in, set by main.js
+
+export function setViewerId(id) {
+  viewerId = id;
+}
+
+// "More options". The author of a memory nobody else has edited can edit or delete it right away
+// (the database refuses if a request is waiting on it, and the change goes to the admin instead).
+// Everyone else suggests an edit or requests deletion, and the admin reviews it.
 function renderMenu(memory) {
+  const direct = memory.authorId !== null && memory.authorId === viewerId && memory.editorNames.length === 0;
   const menu = el('details', { class: 'menu' });
   const item = (label, kind) => el('button', {
     type: 'button',
     text: label,
     onclick: () => {
       menu.open = false;
-      openRequestDialog(kind, memory);
+      openRequestDialog(kind, memory, { direct });
     },
   });
 
   menu.append(
     el('summary', { class: 'icon-btn', 'aria-label': 'More options' }, icon('more')),
-    el('div', { class: 'menu-list' }, item('Suggest an edit', 'edit'), item('Request deletion', 'delete')),
+    el('div', { class: 'menu-list' },
+      item(direct ? 'Edit' : 'Suggest an edit', 'edit'),
+      item(direct ? 'Delete' : 'Request deletion', 'delete'),
+    ),
   );
   return menu;
 }

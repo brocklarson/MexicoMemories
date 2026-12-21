@@ -4,7 +4,7 @@
 // Shapes returned to the rest of the site:
 //   Event  { id, name, family|null, about|null, memoryCount, albumUrl|null, location: { label|null, lat|null, lng|null } | null }
 //          label is null for a dropped pin with no place name; the UI shows coordinates instead.
-//   Memory { id, eventId, authorName|null, editorNames, createdAt, text, runs|null }
+//   Memory { id, eventId, authorId|null, authorName|null, editorNames, createdAt, text, runs|null }
 //          authorName is null when the author's account was deleted.
 //          runs splits the text by who wrote it: [{ text, tone|null }]. tone is the position of the
 //          editor in editorNames (modulo TONE_COUNT), null for the author's own words. It is null
@@ -17,11 +17,12 @@ import { supabase } from './supabase.js';
 import { slugify } from './util.js';
 import { attributeText } from './editDiff.js';
 
+const NEEDS_REVIEW = 'MM001'; // error code from supabase/09: this change must go through the admin
 export const MAX_MEMORY_LENGTH = 1000; // keep in sync with supabase/01-schema.sql
 export const TONE_COUNT = 4; // editor colors before they repeat; keep in sync with --tone-* in styles.css
 
 const EVENT_COLUMNS = 'id, name, family, about, album_url, location_label, lat, lng, memories(count)';
-const MEMORY_COLUMNS = 'id, event_id, body, created_at, author:profiles(display_name), '
+const MEMORY_COLUMNS = 'id, event_id, author_id, body, created_at, author:profiles(display_name), '
   + 'editors:memory_editors(editor_id, editor:profiles(display_name)), versions:memory_versions(editor_id, body)';
 
 function unwrap({ data, error }) {
@@ -49,6 +50,7 @@ function toMemory(row) {
   return {
     id: row.id,
     eventId: row.event_id,
+    authorId: row.author_id,
     authorName: row.author?.display_name ?? null,
     // Whose suggested edits were approved, in order. null = that person deleted their account.
     editorNames: editors.map((entry) => entry.editor?.display_name ?? null),
@@ -187,6 +189,7 @@ export async function searchMemories({ query, eventId = null }) {
     eventId: row.event_id,
     authorName: row.author_name,
     editorNames: row.editor_names ?? [],
+    authorId: row.author_id,
     createdAt: row.created_at,
     text: row.body,
     runs: null,
@@ -242,6 +245,33 @@ export async function createRequest({ memoryId, kind, text }) {
   throw new Error('Couldn’t send your request. Try again.');
 }
 
+// Authors change their own memory straight away, unless someone else has edited it or a request
+// is waiting on it. Then the same change goes to the admin as a request instead.
+// Both functions return 'done' (changed now) or 'sent' (sent to the admin).
+export async function editMyMemory(memoryId, text) {
+  const trimmed = text.trim();
+  if (!trimmed) throw new Error('Write the text you’d like to see instead.');
+  if (trimmed.length > MAX_MEMORY_LENGTH) throw new Error(`Memories can be up to ${MAX_MEMORY_LENGTH} characters.`);
+
+  const { error } = await supabase.rpc('edit_my_memory', { target_id: memoryId, new_body: trimmed });
+  if (!error) return 'done';
+  if (error.code === NEEDS_REVIEW) {
+    await createRequest({ memoryId, kind: 'edit', text: trimmed });
+    return 'sent';
+  }
+  throw new Error(error.code === '42501' ? error.message : 'Couldn’t save your change. Try again.');
+}
+
+export async function deleteMyMemory(memoryId) {
+  const { error } = await supabase.rpc('delete_my_memory', { target_id: memoryId });
+  if (!error) return 'done';
+  if (error.code === NEEDS_REVIEW) {
+    await createRequest({ memoryId, kind: 'delete', text: '' });
+    return 'sent';
+  }
+  throw new Error(error.code === '42501' ? error.message : 'Couldn’t delete the memory. Try again.');
+}
+
 /**
  * Suggest changes to an event (for anyone who isn't the admin). `changes` holds only the
  * fields to change, named like the database columns: name, family, about, album_url, lat, lng.
@@ -281,6 +311,7 @@ export async function getPendingRequests() {
     event: row.event,
     createdAt: row.created_at,
     requesterName: row.requester?.display_name ?? null,
+    memoryId: row.memory?.id ?? null,
     memoryText: row.memory?.body ?? '',
     memoryAuthor: row.memory?.author?.display_name ?? null,
     eventName: row.memory?.event?.name ?? row.event?.name ?? '',
@@ -297,9 +328,12 @@ export async function countPendingRequests() {
   return count ?? 0;
 }
 
-/** Approve (applies the edit or deletes the memory) or deny a request. Admin only. */
-export async function resolveRequest(id, approve) {
-  const { error } = await supabase.rpc('resolve_request', { request_id: id, approve });
+/**
+ * Approve (applies the edit or deletes the memory) or deny a request. Admin only.
+ * `credit: false` approves an edit as a minor fix: no "edited by" name and no tint.
+ */
+export async function resolveRequest(id, approve, { credit = true } = {}) {
+  const { error } = await supabase.rpc('resolve_request', { request_id: id, approve, credit });
   if (error) {
     throw new Error(error.code === 'P0001' || error.code === '42501'
       ? error.message
