@@ -153,12 +153,35 @@ function parseEventId(hash) {
   }
 }
 
+// The browser remembers the last event someone looked at, so the site reopens there.
+const LAST_EVENT_KEY = 'mexico-memories-last-event';
+
+function readLastEventId() {
+  try {
+    return localStorage.getItem(LAST_EVENT_KEY);
+  } catch {
+    return null; // storage can be blocked (private browsing); just skip the feature
+  }
+}
+
+function saveLastEventId(id) {
+  try {
+    localStorage.setItem(LAST_EVENT_KEY, id);
+  } catch {
+    // ignore, as above
+  }
+}
+
 function resolveEventId() {
   let id = parseEventId(location.hash);
   if (!id) {
-    // No event chosen yet: open the first one that isn't hidden.
-    id = events.find((event) => !isHidden(event.id))?.id ?? null;
+    // No event in the URL: reopen the last one they viewed, else the first one that isn't hidden.
+    const last = readLastEventId();
+    const remembered = events.some((event) => event.id === last && !isHidden(event.id));
+    id = remembered ? last : events.find((event) => !isHidden(event.id))?.id ?? null;
     if (id) history.replaceState(null, '', eventHash(id));
+  } else if (events.some((event) => event.id === id)) {
+    saveLastEventId(id);
   }
   return id;
 }
