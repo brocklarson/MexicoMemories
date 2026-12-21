@@ -2,7 +2,7 @@
 --
 -- 1. Authors can edit or delete their own memory right away, as long as nobody else has
 --    edited it and no request is waiting on it. Otherwise they go through the admin.
--- 2. The admin can approve an edit as a "minor fix": the text changes, but nobody is
+-- 2. The admin can approve an edit quietly: the text changes, but nobody is
 --    listed as an editor and no words are tinted (for typos and the like).
 -- 3. Search results carry the author's id, so the site knows which results are the viewer's own.
 
@@ -60,7 +60,7 @@ grant  execute on function public.edit_my_memory(uuid, text) to authenticated;
 revoke execute on function public.delete_my_memory(uuid)     from public, anon;
 grant  execute on function public.delete_my_memory(uuid)     to authenticated;
 
--- 2. Approving a minor fix -------------------------------------------------------------------
+-- 2. Approving quietly --------------------------------------------------------------------
 
 -- Same as before, plus `credit`. With credit = false an approved edit changes the text but
 -- adds no editor name; its words are recorded with no editor, so they show untinted.

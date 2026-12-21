@@ -330,7 +330,7 @@ export async function countPendingRequests() {
 
 /**
  * Approve (applies the edit or deletes the memory) or deny a request. Admin only.
- * `credit: false` approves an edit as a minor fix: no "edited by" name and no tint.
+ * `credit: false` approves an edit quietly: no "edited by" name and no tint.
  */
 export async function resolveRequest(id, approve, { credit = true } = {}) {
   const { error } = await supabase.rpc('resolve_request', { request_id: id, approve, credit });
