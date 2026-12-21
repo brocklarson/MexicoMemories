@@ -20,7 +20,7 @@ import { initAccountMenu, setAccountName, setRequestsBadge } from './accountMenu
 import { initTheme } from './theme.js';
 import { initDrawer, closeDrawer, initEventFilter, renderEventList, eventHash } from './sidebar.js';
 import { isHidden } from './hiddenEvents.js';
-import { renderEventView, renderMessage } from './eventView.js';
+import { renderEventView, renderMessage, setViewerId } from './eventView.js';
 import { renderSearchResults } from './searchView.js';
 import { initMemoryDialog, openMemoryDialog } from './memoryDialog.js';
 import { initEventDialog, openEventDialog } from './eventDialog.js';
@@ -78,6 +78,7 @@ function showSignedOut() {
   if (mode === 'auth') return;
   mode = 'auth';
   currentUserId = null;
+  setViewerId(null);
   profile = null;
   latestRender += 1; // cancel any page still loading
   endSearch();
@@ -117,6 +118,7 @@ async function enterApp(session) {
   if (mode === 'app' && currentUserId === session.user.id) return;
   mode = 'app';
   currentUserId = session.user.id;
+  setViewerId(currentUserId);
   currentEmail = session.user.email ?? '';
   setState('signed-in');
   main.replaceChildren(el('p', { class: 'empty', text: 'Loading…' }));
@@ -211,7 +213,7 @@ async function showRequests(thisRender) {
   if (thisRender !== latestRender) return;
   setRequestsBadge({ isAdmin: true, count: requests.length });
   main.replaceChildren(
-    renderRequests(requests, { onCountChange: onRequestsChange }),
+    renderRequests(requests, { onCountChange: onRequestsChange, onRefresh: () => render() }),
   );
 }
 
@@ -358,7 +360,12 @@ function start() {
   initDrawer();
   initMemoryDialog();
   initEventDialog();
-  initRequestDialog();
+  initRequestDialog({
+    onChanged: async () => {
+      await reloadEvents(); // the sidebar's memory counts
+      render({ closeMenu: false });
+    },
+  });
   initSearch(onQueryChange);
   initAccountMenu(signOut);
   addEventButton.addEventListener('click', () => openEventDialog({ onSaved: afterEventSaved }));

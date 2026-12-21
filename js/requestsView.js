@@ -8,10 +8,13 @@ const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const DELETED_PERSON = '[deleted]';
 
 /**
- * requests:        open requests from getPendingRequests()
+ * requests:        open requests from getPendingRequests(), oldest first
  * onCountChange(n): called with how many are left after each decision
+ * onRefresh():      reload this page. Used when an approval changes a memory that another
+ *                   request is also about, so that request is shown against the new text.
  */
-export function renderRequests(requests, { onCountChange }) {
+export function renderRequests(allRequests, { onCountChange, onRefresh }) {
+  const requests = groupByMemory(allRequests);
   const list = el('ul', { class: 'request-list' });
   const page = el('article', { class: 'requests' },
     el('h1', { class: 'account-title', text: 'Review requests' }),
@@ -26,16 +29,33 @@ export function renderRequests(requests, { onCountChange }) {
   };
 
   for (const request of requests) {
-    const item = el('li', {}, renderRequest(request, async (approve) => {
-      await resolveRequest(request.id, approve);
+    const sameMemory = requests.filter((other) => request.memoryId !== null && other.memoryId === request.memoryId);
+    const sharesMemory = sameMemory.length > 1
+      ? `Request ${sameMemory.indexOf(request) + 1} of ${sameMemory.length} for this memory, oldest first.`
+        + ' After you approve one, this page reloads so the next shows against the new text.'
+      : null;
+    const item = el('li', {}, renderRequest(request, sharesMemory, async (approve, options) => {
+      await resolveRequest(request.id, approve, options);
       item.remove();
       refresh();
+      if (approve && sharesMemory !== null) onRefresh();
     }));
     list.append(item);
   }
   page.append(empty);
   empty.hidden = requests.length > 0;
   return page;
+}
+
+// Requests about the same memory sit together, oldest first, because each approval changes what
+// the next one is compared with. Groups are ordered by their oldest request.
+function groupByMemory(requests) {
+  const groups = new Map();
+  for (const request of requests) {
+    const key = request.memoryId ?? request.id; // event suggestions stand alone
+    groups.set(key, [...(groups.get(key) ?? []), request]);
+  }
+  return [...groups.values()].flat();
 }
 
 const EVENT_FIELDS = [
@@ -58,7 +78,8 @@ function eventChangeRows({ changes, event }) {
   return rows;
 }
 
-function renderRequest(request, decide) {
+// `sharesMemory` is a note when other requests are waiting on the same memory, else null.
+function renderRequest(request, sharesMemory, decide) {
   const kinds = {
     edit: { title: 'Edit suggestion', approve: 'Approve edit', approveClass: 'btn primary' },
     delete: { title: 'Deletion request', approve: 'Delete memory', approveClass: 'btn danger' },
@@ -69,14 +90,22 @@ function renderRequest(request, decide) {
 
   const buttons = [
     el('button', { type: 'button', class: 'btn ghost', text: 'Deny', onclick: () => run(false) }),
+    // For small fixes like typos: changes the text without an "edited by" name or color.
+    request.kind === 'edit' && el('button', {
+      type: 'button',
+      class: 'btn',
+      text: 'Approve quietly',
+      title: 'Changes the text without adding an “edited by” name or color',
+      onclick: () => run(true, { credit: false }),
+    }),
     el('button', { type: 'button', class: kind.approveClass, text: kind.approve, onclick: () => run(true) }),
-  ];
+  ].filter(Boolean);
 
-  async function run(approve) {
+  async function run(approve, options) {
     error.textContent = '';
     buttons.forEach((button) => { button.disabled = true; });
     try {
-      await decide(approve);
+      await decide(approve, options);
     } catch (err) {
       error.textContent = err.message;
       buttons.forEach((button) => { button.disabled = false; });
@@ -92,6 +121,7 @@ function renderRequest(request, decide) {
       el('p', { class: 'request-meta', text: meta }),
     ),
     ...renderDetails(request),
+    sharesMemory && el('p', { class: 'request-was', text: sharesMemory }),
     error,
     el('div', { class: 'request-actions' }, ...buttons),
   );
